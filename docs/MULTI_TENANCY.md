@@ -431,8 +431,9 @@ Provider (Redux store)
   └─ BackendClientProvider
        └─ OrgContextProvider
             └─ OrgThemeProvider
-                 └─ PaperProvider
-                      └─ App content
+                 └─ ThemeColorProvider
+                      └─ PaperProvider
+                           └─ App content
 ```
 
 ### OrgContextProvider
@@ -446,7 +447,7 @@ Located at `providers/OrgContextProvider.tsx`. Manages org state for the mobile 
 
 ### OrgThemeProvider
 
-Located at `providers/OrgThemeProvider.tsx`. Provides org-specific colors and branding:
+Located at `providers/OrgThemeProvider.tsx`. Provides org-specific branding and policy:
 
 ```typescript
 const { primaryColor, secondaryColor, accentColor, logoUrl, policy, isFeatureDisabled } = useOrgTheme();
@@ -455,6 +456,21 @@ const { primaryColor, secondaryColor, accentColor, logoUrl, policy, isFeatureDis
 - Falls back to default `customTheme` values (`#3FA9F5`) when not in org mode
 - Fetches full config via `getOrgConfig(slug)` for theme + policy
 - Dual source: tries config endpoint first, falls back to membership theme data
+
+### ThemeColorProvider & Semantic Palette
+
+Located at `providers/ThemeColorProvider.tsx`. Bridges `OrgThemeProvider` colors into a full semantic color palette used by all components:
+
+```typescript
+const colors = useThemeColors();
+// colors.primary, colors.textSecondary, colors.statusError, etc.
+```
+
+The palette is defined in `styles/colors.ts` as the `AppColorPalette` interface (~37 semantic tokens). `buildPalette(overrides?)` auto-derives opacity variants from the org's primary/secondary/accent colors via `hexToRgba()`.
+
+**Cold-start caching**: To avoid a flash of default colors on app restart, the provider caches the last-known palette overrides in AsyncStorage (`mcp_cachedThemeOverrides`) and applies them immediately while the live org context restores asynchronously.
+
+**Migration note**: All components and screens now use `useThemeColors()` for colors instead of importing `customTheme` directly. Static styles in `StyleSheet.create()` handle structural properties only (padding, flex, border-radius); all color values are applied as inline/memoized styles driven by the hook.
 
 ### OrgSwitcher
 
@@ -484,19 +500,22 @@ Currently gated features:
 
 ### Screens Modified for Org Theming
 
+All components and screens now use semantic color tokens via `useThemeColors()`. Key org-visible surfaces:
+
 | Screen | Changes |
 |--------|---------|
-| Home screen | "Where to?" input border, location dot, region picker use `primaryColor` |
-| Account screen | List item borders, Edit button background use `primaryColor`; wallet/referral gated |
+| Home screen | Org logo in header (beside location state), region picker, notification bell use themed colors |
+| Account screen | Org logo as Organization row icon, Edit button, list item borders, wallet/referral gated; driver mode toggle hidden in org mode |
 | InstantRideLocationScreen | "Request Ride" and "Got it" buttons use `primaryColor` |
 | BookTripScreen | "Book Trip" button uses `primaryColor`; delivery toggle gated |
 | Main navigator | Splash screen shows org `logoUrl` when in org mode |
+| All other screens/components | Migrated from static `customTheme` to `useThemeColors()` (~150 files) |
 
 ### Token Security
 
 `utils/storeUtils.ts` stores JWT tokens in `expo-secure-store` on both iOS and Android. Previously iOS used AsyncStorage (insecure) — this was fixed as part of M5.
 
-On logout, `deleteToken()` also clears `mcp_currentOrgId` from AsyncStorage.
+On explicit logout, `clearPersistedOrgData()` clears `mcp_currentOrgId` and `mcp_cachedThemeOverrides` from AsyncStorage. This is intentionally separate from `deleteToken()` (which is called from 16+ places including token refresh and auth error handlers) to avoid wiping org theme during non-logout token operations.
 
 ---
 
@@ -525,7 +544,12 @@ Backend: Organization.theme (JSON column)
     |         Used by: dashboard OrgProvider
     |
     +---> PATCH /api/v1/orgs/:id { theme: {...} }
-              Used by: dashboard settings/appearance form
+    |         Used by: dashboard settings/appearance form
+    |
+    +---> Mobile cold-start cache (AsyncStorage)
+              mcp_cachedThemeOverrides → ThemeColorProvider reads on mount
+              Avoids flash of default colors while OrgContextProvider
+              restores org context asynchronously
 ```
 
 ---
@@ -752,7 +776,10 @@ Content-Type: application/json
 | File | Purpose |
 |------|---------|
 | `providers/OrgContextProvider.tsx` | Org membership state, switchOrg(), clearOrgContext() |
-| `providers/OrgThemeProvider.tsx` | Org theme colors, branding, policy, isFeatureDisabled() |
+| `providers/OrgThemeProvider.tsx` | Org branding, policy, isFeatureDisabled(), raw color values |
+| `providers/ThemeColorProvider.tsx` | Semantic palette context, cold-start cache, useThemeColors() hook |
+| `styles/colors.ts` | AppColorPalette interface, buildPalette(), defaultColors, hexToRgba() |
+| `styles/useGlobalStyles.ts` | Hook replacement for static global.ts with themed colors |
 | `components/OrgSwitcher.tsx` | BottomSheet org picker |
 | `components/FeatureGate.tsx` | Declarative feature restriction component |
 | `redux/slices/authSlice.ts` | setOrgContext, setOrgMemberships, clearOrgContext reducers |
@@ -760,9 +787,9 @@ Content-Type: application/json
 | `services/BackendClient/clients/backendClient.ts` | getMyOrgs(), switchOrgContext(), getOrgConfig() |
 | `services/BackendClient/interfaces/backendClient.interface.ts` | Interface for org methods |
 | `services/BackendClient/clients/masterService.ts` | MasterService delegation for org methods |
-| `utils/storeUtils.ts` | SecureStore token storage + org ID cleanup on logout |
-| `screens_new/account/account.screen.tsx` | Org switcher entry point + feature gating |
-| `screens_new/home/home.screen.tsx` | Org primary color on key UI elements |
+| `utils/storeUtils.ts` | SecureStore token storage + clearPersistedOrgData() for logout |
+| `screens_new/account/account.screen.tsx` | Org switcher entry point, org logo, feature gating |
+| `screens_new/home/home.screen.tsx` | Org logo in header, themed colors |
 | `screens_new/main/instant/InstantRideLocationScreen.tsx` | Org primary color on CTA buttons |
 | `screens_new/main/bookTrip.screen.tsx` | Org primary color + package_delivery gate |
 | `navigators/Main.tsx` | Org logo on splash screen |
@@ -799,12 +826,15 @@ Content-Type: application/json
 
 ### Mobile
 
-1. **Org switcher** — Account > Organization > select org > verify colors change
-2. **Public mode** — Tap "Public Profile" > verify default colors restore
-3. **Feature gates** — Disable `wallet` in policy > verify wallet option hidden
-4. **Persistence** — Switch org > kill app > reopen > verify org restored
-5. **Logout cleanup** — Log out > verify `mcp_currentOrgId` cleared
-6. **No orgs** — User with 0 memberships > Organization row hidden in Account screen
+1. **Org switcher** — Account > Organization > select org > verify all screen colors change (semantic tokens)
+2. **Public mode** — Tap "Public Profile" > verify default blue theme restores across all screens
+3. **Feature gates** — Disable `wallet` in policy > verify wallet option hidden; disable `referrals` > verify referral hidden
+4. **Cold-start persistence** — Switch org > kill app > reopen > verify org theme restores instantly (no flash of blue)
+5. **Logout cleanup** — Log out > log in as non-org user > verify default theme (no stale org colors)
+6. **Token refresh preserves theme** — While in org mode, trigger token refresh > verify org theme persists (clearPersistedOrgData is NOT called)
+7. **No orgs** — User with 0 memberships > Organization row hidden in Account screen
+8. **Org logo** — Switch to org with logo > verify logo in home screen header and account Organization row
+9. **Driver toggle hidden in org mode** — Switch to org > Account screen > verify driver mode toggle hidden
 
 ---
 
