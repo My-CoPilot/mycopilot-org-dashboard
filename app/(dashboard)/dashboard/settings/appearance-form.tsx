@@ -57,31 +57,25 @@ export function AppearanceForm({ orgId, orgData }: AppearanceFormProps) {
         primaryColor: (theme.primaryColor as string) ?? "#000000",
         secondaryColor: (theme.secondaryColor as string) ?? "#000000",
         accentColor: (theme.accentColor as string) ?? "#000000",
-        logoUrl: (orgData.logoUrl as string) ?? "",
-        faviconUrl: (orgData.faviconUrl as string) ?? "",
-        splashImageUrl: (orgData.splashImageUrl as string) ?? "",
+        logoUrl: (theme.logoUrl as string) ?? "",
+        faviconUrl: (theme.faviconUrl as string) ?? "",
+        splashImageUrl: (theme.splashImageUrl as string) ?? "",
       });
     }
   }, [orgData, form]);
 
   const mutation = useMutation({
     mutationFn: (values: AppearanceFormValues) => {
-      const payload: Record<string, unknown> = {};
       const theme: Record<string, unknown> = {};
 
       if (values.primaryColor) theme.primaryColor = values.primaryColor;
       if (values.secondaryColor) theme.secondaryColor = values.secondaryColor;
       if (values.accentColor) theme.accentColor = values.accentColor;
+      if (values.logoUrl) theme.logoUrl = values.logoUrl;
+      if (values.faviconUrl) theme.faviconUrl = values.faviconUrl;
+      if (values.splashImageUrl) theme.splashImageUrl = values.splashImageUrl;
 
-      if (Object.keys(theme).length > 0) payload.theme = theme;
-      if (values.logoUrl !== ((orgData?.logoUrl as string) ?? ""))
-        payload.logoUrl = values.logoUrl || undefined;
-      if (values.faviconUrl !== ((orgData?.faviconUrl as string) ?? ""))
-        payload.faviconUrl = values.faviconUrl || undefined;
-      if (values.splashImageUrl !== ((orgData?.splashImageUrl as string) ?? ""))
-        payload.splashImageUrl = values.splashImageUrl || undefined;
-
-      return updateOrg(orgId, payload);
+      return updateOrg(orgId, { theme });
     },
     onSuccess: () => {
       toast.success("Appearance settings saved");

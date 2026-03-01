@@ -234,19 +234,19 @@ export async function getMyOrgs() {
  * Get a single org by ID.
  */
 export async function getOrg(id: string) {
-  const { data } = await apiClient.get<OrgDetail>(`/api/v1/orgs/${id}`);
-  return data;
+  const { data } = await apiClient.get<{ status: boolean; message: string; data: OrgDetail }>(`/api/v1/orgs/${id}`);
+  return data.data;
 }
 
 /**
  * Update org details.
  */
 export async function updateOrg(id: string, payload: UpdateOrgPayload) {
-  const { data } = await apiClient.patch<OrgDetail>(
+  const { data } = await apiClient.patch<{ status: boolean; message: string; data: OrgDetail }>(
     `/api/v1/orgs/${id}`,
     payload
   );
-  return data;
+  return data.data;
 }
 
 /**

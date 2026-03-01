@@ -129,6 +129,11 @@ function sanitizeProviderPayload(draft: ProviderDraft): UpsertMemberIdentityProv
     .map((scope) => scope.trim())
     .filter(Boolean);
 
+  // Ensure "openid" is always present for OIDC providers
+  if (draft.type === "OIDC" && scopes.length > 0 && !scopes.includes("openid")) {
+    scopes.unshift("openid");
+  }
+
   const payload: UpsertMemberIdentityProviderPayload = {
     type: draft.type,
     ...(draft.name.trim() ? { name: draft.name.trim() } : {}),
@@ -257,6 +262,18 @@ export function MemberAuthForm({ orgId }: MemberAuthFormProps) {
 
   const saveProviderMutation = useMutation({
     mutationFn: async () => {
+      if (resolvedDraft.type === "OIDC") {
+        const scopesList = resolvedDraft.oidcScopesText
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (scopesList.length === 0) {
+          throw new Error("Scopes are required for OIDC providers. At minimum, include 'openid'.");
+        }
+        if (!scopesList.includes("openid")) {
+          throw new Error("The 'openid' scope is required for OIDC providers.");
+        }
+      }
       const payload = sanitizeProviderPayload(resolvedDraft);
       if (resolvedSelectedProviderId === NEW_PROVIDER_KEY) {
         return createMemberIdentityProvider(orgId, payload);
@@ -525,7 +542,9 @@ export function MemberAuthForm({ orgId }: MemberAuthFormProps) {
               />
             </div>
             <div className="space-y-2 md:col-span-2">
-              <Label>Scopes (comma-separated)</Label>
+              <Label>
+                Scopes (comma-separated) <span className="text-destructive">*</span>
+              </Label>
               <Input
                 value={resolvedDraft.oidcScopesText}
                 onChange={(event) =>
@@ -533,6 +552,13 @@ export function MemberAuthForm({ orgId }: MemberAuthFormProps) {
                 }
                 {...TEXT_NO_AUTOFILL_PROPS}
               />
+              <p className="text-xs text-muted-foreground">
+                Must include <code className="rounded bg-muted px-1">openid</code>.
+                Add <code className="rounded bg-muted px-1">email</code> and{" "}
+                <code className="rounded bg-muted px-1">profile</code> to retrieve
+                user details. Ensure these scopes are enabled in your identity
+                provider.
+              </p>
             </div>
             <div className="space-y-2">
               <Label>Group Claim</Label>
