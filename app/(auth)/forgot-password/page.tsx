@@ -1,5 +1,12 @@
+import { Suspense } from "react";
 import { TenantForgotPasswordShell } from "@/components/auth/tenant-forgot-password-shell";
 
 export default function ForgotPasswordPage() {
-  return <TenantForgotPasswordShell />;
+
+  {/** To trigger redeploy */}
+  return (
+    <Suspense fallback={null}>
+      <TenantForgotPasswordShell />
+    </Suspense>
+  );
 }
